@@ -7,11 +7,13 @@ expected=ec924a8add6a89efda6a3c2e837e5812e0377ee8
     echo 'Module source patch requires the pinned KernelSU GXR revision' >&2
     exit 1
 }
-patch_file=$repo/patches/manager-module-catalogue.patch
-if git -C "$source_dir" apply --reverse --check "$patch_file" 2>/dev/null; then
-    echo 'Manager catalogue patch already applied'
-else
-    git -C "$source_dir" apply --check "$patch_file"
-    git -C "$source_dir" apply "$patch_file"
-    echo 'Added booinspace module catalogue defaults'
-fi
+for patch_file in "$repo/patches/manager-module-catalogue.patch" \
+                  "$repo/patches/manager-install-enabled.patch"; do
+    if git -C "$source_dir" apply --reverse --check "$patch_file" 2>/dev/null; then
+        echo "Already applied: ${patch_file##*/}"
+    else
+        git -C "$source_dir" apply --check "$patch_file"
+        git -C "$source_dir" apply "$patch_file"
+        echo "Applied: ${patch_file##*/}"
+    fi
+done

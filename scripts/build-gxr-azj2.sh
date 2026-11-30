@@ -7,7 +7,6 @@ mode=${1:-all}
     echo 'Usage: build-gxr-azj2.sh [--manager-only]' >&2; exit 2;
 }
 work=${XR_WORKDIR:-/work}
-export GRADLE_USER_HOME=${GRADLE_USER_HOME:-$work/gradle}
 gxr="$work/upstream/KernelSU-GXR"
 kernel="$work/source/kernel_platform/msm-kernel"
 kernel_out="$work/kernel-out"
@@ -98,10 +97,13 @@ else
     grep -F "certificate SHA-256 digest: $cert_hash" "$out/base-apk-certs.txt" >/dev/null || {
         echo 'Base APK and Manager signing identity differ; refusing a manager-only rebuild' >&2; exit 1;
     }
-    python3 - "$base_apk" "$out/ksud-azj2" <<'PYCODE'
+    python3 - "$base_apk" "$out/ksud-azj2" "${GXR_DAEMON_OVERRIDE:-}" <<'PYCODE'
 import pathlib, sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as apk:
-    data = apk.read('lib/arm64-v8a/libksud.so')
+if sys.argv[3]:
+    data = pathlib.Path(sys.argv[3]).read_bytes()
+else:
+    with zipfile.ZipFile(sys.argv[1]) as apk:
+        data = apk.read('lib/arm64-v8a/libksud.so')
 if data[:6] != b'\x7fELF\x02\x01' or data[18:20] != b'\xb7\x00':
     raise SystemExit('Base Manager does not contain an ARM64 daemon')
 pathlib.Path(sys.argv[2]).write_bytes(data)
@@ -114,7 +116,7 @@ cp "$out/ksud-azj2" "$gxr/manager/app/src/main/jniLibs/arm64-v8a/libksud.so"
     cd "$gxr/manager"
     bash gradlew clean :app:testDebugUnitTest --tests me.weishu.kernelsu.ui.util.module.GitHubModuleSourceTest assembleRelease -Pandroid.injected.build.abi=arm64-v8a \
         -Pandroid.injected.testOnly=false \
-        -PKSU_VERSION_NAME=gxr-v1.0.16-azj2-local3 -PKSU_VERSION_CODE=32685
+        -PKSU_VERSION_NAME=gxr-v1.0.16-azj2-local4 -PKSU_VERSION_CODE=32686
 ) > "$out/manager-build.log" 2>&1 || {
     tail -80 "$out/manager-build.log" >&2
     exit 1
@@ -122,7 +124,7 @@ cp "$out/ksud-azj2" "$gxr/manager/app/src/main/jniLibs/arm64-v8a/libksud.so"
 mapfile -t apks < <(find "$gxr/manager/app/build/intermediates/apk/release" -maxdepth 1 -name '*.apk')
 [[ ${#apks[@]} == 1 ]] || { echo "Expected one Manager APK" >&2; exit 1; }
 apk_name=KernelSU-GXR-AZJ2-local.apk
-[[ $mode != --manager-only ]] || apk_name=KernelSU-GXR-AZJ2-catalogue.apk
+[[ $mode != --manager-only ]] || apk_name=KernelSU-GXR-AZJ2-install-enabled.apk
 bt="$ANDROID_HOME/build-tools/37.0.0"
 ndk_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 "$bt/zipalign" -f -P 16 4 "${apks[0]}" "$out/manager-aligned.apk"
@@ -141,7 +143,7 @@ grep -F "Verified using v3 scheme (APK Signature Scheme v3): false" "$out/apksig
 "$ndk_bin/llvm-strip" --strip-unneeded "$out/ksud-azj2" -o "$out/ksud-stripped"
 python3 "$gxr/scripts/gxr-apk.py" verify-source "$out/$apk_name" "$out/ksud-stripped"
 "$bt/aapt2" dump badging "$out/$apk_name" > "$out/apk-badging.txt"
-grep -F "package: name='me.weishu.kernelsu' versionCode='32685' versionName='samsung-gxr-v1.0.16-azj2-local3'" "$out/apk-badging.txt" >/dev/null
+grep -F "package: name='me.weishu.kernelsu' versionCode='32686' versionName='samsung-gxr-v1.0.16-azj2-local4'" "$out/apk-badging.txt" >/dev/null
 if [[ $mode == all ]]; then
     (cd "$out" && sha256sum "$apk_name" kernelsu-azj2.ko ksud-azj2 manager-azj2.cert.der > SHA256SUMS.txt)
 else

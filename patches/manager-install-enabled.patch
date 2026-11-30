@@ -1,0 +1,73 @@
+diff --git a/userspace/ksud/src/gxr_update.rs b/userspace/ksud/src/gxr_update.rs
+index e61ef9f3..d76bd433 100644
+--- a/userspace/ksud/src/gxr_update.rs
++++ b/userspace/ksud/src/gxr_update.rs
+@@ -174,6 +174,10 @@ fn validate_payload(files: &Payload) -> Result<BTreeMap<String, String>> {
+         "Metamodules are unsupported"
+     );
+     version_code(&properties)?;
++    ensure!(
++        matches!(properties.get("gxrInstallEnabled").map(String::as_str), None | Some("1")),
++        "Invalid gxrInstallEnabled value"
++    );
+     for name in files.keys() {
+         ensure!(safe_name(name), "Unsafe payload path");
+         ensure!(
+@@ -731,9 +735,14 @@ fn install_at(
+         file.sync_all()?;
+     }
+     verify_installed(&stage)?;
++    let enabled = properties.get("gxrInstallEnabled").is_some_and(|value| value == "1")
++        && !stage.join("failure").exists();
++    if enabled {
++        fs::remove_file(stage.join("disable"))?;
++    }
+     sync_tree(&stage)?;
+     sync_dir(&transaction)?;
+-    println!("- Installing DISABLED into {}", live.display());
++    println!("- Installing {} into {}", if enabled { "ENABLED" } else { "DISABLED" }, live.display());
+     if exists {
+         fs::rename(&live, transaction.join("old"))?;
+         sync_dir(modules)?;
+@@ -756,9 +765,11 @@ fn install_at(
+         );
+     }
+     print_notes(files, properties);
+-    println!(
+-        "- State: DISABLED. Enable: tick the module checkbox, then use the documented soft restart"
+-    );
++    if enabled {
++        println!("- State: ENABLED. Use the documented soft restart to start the module");
++    } else {
++        println!("- State: DISABLED. Enable: tick the module checkbox, then use the documented soft restart");
++    }
+     println!("- Action reports live status and recovery steps");
+     println!("- Module installed successfully!");
+     Ok(())
+@@ -971,6 +982,26 @@ mod tests {
+         }
+     }
+     #[test]
++    fn opted_in_package_installs_enabled_but_preserves_failure_quarantine() {
++        let root = tempfile::tempdir().unwrap();
++        let live = root.path().join("modules").join(ID);
++        let mut files = package(1);
++        files.get_mut("module.prop").unwrap().extend_from_slice(b"gxrInstallEnabled=1\n");
++        update_checksums(&mut files);
++        let props = validate_payload(&files).unwrap();
++        install_at(&files, &props, &root.path().join("modules"),
++                   &root.path().join("pending"), &root.path().join("backups"), |_| Ok(())).unwrap();
++        assert!(!live.join("disable").exists());
++        fs::write(live.join("failure"), "same-boot failure").unwrap();
++        files.insert("module.prop".into(),
++                     format!("id={ID}\nversionCode=2\nversion=1.0.2\ngxrInstallEnabled=1\n").into_bytes());
++        update_checksums(&mut files);
++        let props = validate_payload(&files).unwrap();
++        install_at(&files, &props, &root.path().join("modules"),
++                   &root.path().join("pending"), &root.path().join("backups"), |_| Ok(())).unwrap();
++        assert!(live.join("disable").exists());
++    }
++    #[test]
+     fn webui_does_not_bypass_paths_or_checksums() {
+         for name in [
+             "webroot/../service.sh",
